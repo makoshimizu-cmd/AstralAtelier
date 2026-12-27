@@ -10,7 +10,28 @@ const WEAPONS = {
     "blade": [[21,26,243,947,-29,-174,58,219],[266,29,243,938,-29,-174,58,219],[520,28,240,940,-29,-174,58,219]],
     "staff": [[781,27,226,941,-30,-165,60,252],[1025,43,245,925,-33,-165,66,252],[1283,28,236,943,-31,-165,62,252]]
 }
+const Forms = preload("res://forms.gd")
 var classic := false
+var plain := false
+var armor := 0
+
+func basic():
+    return plain and not classic
+
+func restore(record):
+    classic=record.format==1
+    plain=record.get("plain",false)==true
+    armor=Forms.read_armor(record)
+
+func base_art(art):
+    return art.trim_suffix("_inner")
+
+func form_id(art,m):
+    var part=base_art(art)
+    if part=="toe": part="boot"
+    if part=="shoulder": part="coat"
+    if part in WEAPONS: return "field_"+part
+    return (Forms.PREFIX[m] if part in Forms.ARMOR_LAYERS else SHEETS[m])+"_"+part
 var spec: Dictionary
 var regions: Dictionary
 var textures := {}
@@ -27,6 +48,9 @@ func entry(art,m):
     return regions[SHEETS[m]][id]
 
 func frame(art,m):
+    if basic() and Forms.FIT.has(base_art(art)):
+        var fit=Forms.FIT[base_art(art)]
+        return Rect2(fit[0],fit[1],fit[2],fit[3])
     var row = entry(art,m)
     if row.is_empty():
         var box = spec.boxes[art]
@@ -34,6 +58,11 @@ func frame(art,m):
     return Rect2(row[4],row[5],row[6],row[7])
 
 func texture(art,m):
+    if basic() and Forms.FIT.has(base_art(art)):
+        var id=form_id(art,m)
+        var fid=id+"/"+art
+        if not textures.has(fid): textures[fid]=Forms.sprite_texture(id,art)
+        return textures[fid]
     var key = ("svg/" if classic else "atlas/")+art+str(m)
     if textures.has(key): return textures[key]
     var row = entry(art,m)

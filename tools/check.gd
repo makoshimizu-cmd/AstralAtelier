@@ -39,19 +39,19 @@ func check_pose():
                 var near_arm = k%2==actor.facing
                 if expected=="hand":
                     var picking = actor.action==11 and k==actor.pick_hand() and actor.phase>.30 and actor.phase<.66
-                    var closed = (k==0 and actor.weapon!=0 and not actor.lost[0]) or (actor.action in [3,7,8] and k==actor.attack_hand()) or (actor.action==9 and k==actor.attack_hand()) or actor.action==2 or picking
+                    var closed = (actor.has_weapon() and (k==0 or actor.weapon==2)) or (actor.action in [3,7,8] and k==actor.attack_hand()) or (actor.action==9 and k==actor.attack_hand()) or actor.action==2 or picking
                     expected = ("hold" if near_arm else "grasp") if closed else ("hand" if near_arm else "palm")
                 elif not near_arm and expected in ["upper","lower","foot"]:
                     expected += "_inner"
                 verify(piece.texture is AtlasTexture and piece.texture.resource_name==actor.skin.SHEETS[m]+"/"+expected,"limb assignment")
                 verify(piece.texture==actor.skin.texture(expected,m),"wrong region")
             verify(actor.layers[key+str(j)+"Joint"].visible==(actor.connector!=4),"cover mismatch")
-    if actor.weapon and not actor.skin.classic:
+    if actor.has_weapon() and not actor.skin.classic:
         var weapon = "blade" if actor.weapon==1 else "staff"
         verify(actor.layers.tool.texture==actor.skin.texture(weapon,actor.modules[3][2]),"weapon art")
         verify(actor.layers.tool.z_index<actor.layers.ra2Skin.z_index,"weapon layer")
         verify(actor.layers.tool.get_parent()==actor.bones.grip and actor.bones.grip.get_parent()==actor.bones.ra2,"grip owner")
-    verify(actor.layers.get("tool")==null or actor.layers.tool.visible==(actor.weapon!=0),"weapon")
+    verify(actor.layers.get("tool")==null or actor.layers.tool.visible==actor.has_weapon(),"weapon")
 
 func check_maimed(cfg):
     actor.lost = cfg.duplicate()

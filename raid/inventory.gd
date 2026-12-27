@@ -60,7 +60,11 @@ func _add_count(id: String, n: int) -> int:
 func _raw_mask(id: String) -> Array:
     if _raw_mask_cache.has(id):
         return _raw_mask_cache[id]
-    var s: Array = Loot.item(id).grid
+    var item = Loot.item(id)
+    if item.has("mask"):
+        _raw_mask_cache[id] = item.mask
+        return item.mask
+    var s: Array = item.grid
     var w := maxi(1, int(s[0]))
     var h := maxi(1, int(s[1]))
     var rows_out: Array = []

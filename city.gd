@@ -411,11 +411,14 @@ func hud(lab):
     lab.diamond(Vector2(55,52),7,GOLD)
     lab.text(title,75,61,26,IVORY,0,lab.serif)
     lab.text(line2,77,90,15,GOLD)
-    if live: guard.hud(lab,self)
+    if live:
+        guard.hud(lab,self)
+        lab.buttons["health"]=Rect2(32,120,239,282)
     lab.button("pack","背包   %d / 24    Tab"%pack.bag.used(),876,24,204,44,false,16)
     if not housing: lab.button("overview","全域图   M",1093,24,132,44,false,16)
-    lab.button("field","放弃探索   Esc",1237,24,164,44,false,16)
+    lab.button("field","暂停   Esc",1237,24,164,44,false,16)
     if toast_time>0.: hint=toast
+    if live and guard.failed_save: hint="战损未保存，请按 P 重试"
     if hint!="": nameplate(lab,Vector2(720,781),hint,GOLD)
     lab.box(Rect2(0,834,1440,66),INK)
     lab.line(Vector2(0,834),Vector2(1440,834),Color(GOLD,.46))

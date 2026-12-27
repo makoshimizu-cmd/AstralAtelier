@@ -49,10 +49,12 @@ static func load_catalog():
 
 static func item(id):
     load_catalog()
+    if not catalog.has(id): return preload("res://forms.gd").item(id)
     return catalog[id]
 
 static func purpose(id):
     var d=item(id)
+    if d.type in ["body","equipment","layer"]: return "在组装台试装外观。"
     if id in CLUES: return "撤离带回，自动登记为复苏研究档案。"
     if id in BOOKS: return "研究台可消耗此书，免费掌握对应技术。"
     for i in 3:

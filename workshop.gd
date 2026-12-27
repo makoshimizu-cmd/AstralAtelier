@@ -6,6 +6,8 @@ var selected=""
 var receipt={}
 const Motion=preload("res://motion.gd")
 const Doll=preload("res://doll.gd")
+const Forms=preload("res://forms.gd")
+var wardrobe=false
 const ROOM=preload("res://art/hall/room.png")
 const SET=preload("res://art/hall/stations.png")
 const EXTRA=preload("res://art/hall/upgrades.png")
@@ -16,9 +18,9 @@ const CUT=[
     [129,10,195,366],[532,10,194,366],[935,9,194,367],
     [67,402,267,369],[391,425,413,337],[844,481,389,274],
     [19,806,372,401],[420,847,407,346],[913,778,236,433],[432,94,144,292]]
-const TITLES=["生命维持舱","人偶陈列架","组装台","研究台","回收设备","派遣终端","档案柜"]
-const CENTERS=[Vector2(720,218),Vector2(314,234),Vector2(285,462),Vector2(1150,459),Vector2(383,676),Vector2(1058,676),Vector2(1122,233)]
-const SIZES=[Vector2(191,247),Vector2(258,195),Vector2(196,164),Vector2(192,164),Vector2(180,156),Vector2(182,163),Vector2(159,189)]
+const TITLES=["生命维持舱","人偶陈列架","组装台","研究台","回收设备","派遣终端","档案柜","制造台"]
+const CENTERS=[Vector2(720,218),Vector2(314,234),Vector2(285,462),Vector2(1150,459),Vector2(383,676),Vector2(1058,676),Vector2(1122,233),Vector2(483,456)]
+const SIZES=[Vector2(191,247),Vector2(258,195),Vector2(196,164),Vector2(192,164),Vector2(180,156),Vector2(182,163),Vector2(159,189),Vector2(124,132)]
 const JADE=Color("8de9d9")
 const GOLD=Color("f1ce8e")
 const DIM=Color("b5c0c9")
@@ -40,6 +42,8 @@ var job=0
 var tab=0
 var offset=0
 var confirm=false
+var used=-1
+var model=Doll.new()
 var near=-1
 var move_blend=0.
 var glow=GradientTexture2D.new()
@@ -56,6 +60,9 @@ func _ready():
     glow.fill_to=Vector2(1,.5)
     glow.width=192
     glow.height=192
+    model.visible=false
+    model.z_index=330
+    add_child(model)
     for i in 5:
         var actor=Doll.new()
         # Rear limb layers have negative relative Z. Keep the whole rig above the floor.
@@ -68,11 +75,6 @@ func enter():
     if not initialized:
         state.start(lab.record())
         initialized=true
-    elif editor and state.active>=0:
-        var saved=lab.record()
-        state.roster[state.active].record=saved
-        state.collect(saved)
-        state.save()
     editor=false
     away=false
     lab.hover=""
@@ -84,6 +86,10 @@ func enter():
     visible=true
     open(-1)
     refresh()
+    if state.recovery!="":
+        tell(state.recovery)
+        duration=7.
+        state.recovery=""
 
 func leave(for_city):
     if state.active<0:
@@ -93,6 +99,15 @@ func leave(for_city):
     if not lab.apply_record(state.roster[state.active].record):
         tell("无法加载这具人偶的装配")
         return
+    if for_city:
+        if State.Body.fatal(state.current().health):
+            tell("要害毁坏，请按 P 维修头部或躯干，或更换部件")
+            return
+        state.pending=true
+        if not state.save():
+            state.pending=false
+            tell("存档无法写入，未出击")
+            return
     visible=false
     lab.ui.z_index=0
     lab.backdrop.visible=true
@@ -105,21 +120,24 @@ func leave(for_city):
     if for_city: lab.open_district()
 
 func return_trip(extracted):
-    var report="已返回工坊，本次未结算"
+    if not state.pending: return
+    var report=""
     var brought=lab.city.pack.bag.contents()
-    if extracted:
+    var parts=state.current().health
+    if extracted and not State.Body.fatal(parts):
+        state.pending=false
+        state.returned.append_array(lab.city.guard.freed)
         report=state.settle(brought)
-        state.save()
-    elif lab.city.guard.hp<=0:
-        state.settle()
-        report="人偶紧急回收  ·  背包遗失，已结算一日维持费用"
-        state.log_event(report)
-        state.save()
+    else:
+        extracted=false
+        report=state.fail_trip("头部毁坏" if parts[4].hp<=0 else "躯干毁坏" if parts[5].hp<=0 else "放弃探索")
+    state.save()
     enter()
     if extracted:
         receipt=brought
         open(7)
     tell(report)
+    if not extracted: duration=7.
 
 func refresh():
     for f in figures: f.visible=false
@@ -148,11 +166,12 @@ func place_display():
 
 func configure(actor,r,p,k):
     actor.modules=r.parts.duplicate(true)
-    actor.skin.classic=r.format==1
+    actor.skin.restore(r)
     actor.head_percent=r.get("head",80)
     actor.weapon=r.weapon if k>.2 else 0
     actor.connector=r.joint
     actor.lost=r.get("lost",[false,false,false,false]).duplicate()
+    State.Body.apply(actor,r.health)
     actor.part_tune=r.get("pt",{}).duplicate(true)
     actor.bone_tune=r.get("bt",{}).duplicate(true)
     actor.scale=Vector2.ONE*k
@@ -161,9 +180,12 @@ func configure(actor,r,p,k):
     actor.pose()
 
 func open(i):
+    wardrobe=false
     if i!=7: receipt.clear()
     selected=""
     page=i
+    used=-1
+    model.visible=false
     place_display()
     tab=0
     offset=0
@@ -179,6 +201,9 @@ func tell(s):
 
 func run(id):
     if id=="": return
+    if id=="health":
+        lab.diagnosis.toggle(lab)
+        return
     if id=="store":
         open(7)
         return
@@ -193,10 +218,13 @@ func run(id):
         if selected!="":
             for i in 3:
                 if selected in Loot.TOOLS[i] or Loot.item(selected).group in Loot.PART_GROUPS[i]: mat=i
+        open(8)
+        return
+    if id=="bench":
         open(2)
         return
     if id.begins_with("station"):
-        open(int(id.right(1)))
+        open(8 if id=="station7" else int(id.right(1)))
         return
     if id=="close":
         open(-1)
@@ -208,6 +236,8 @@ func run(id):
     var result=""
     var id_part=slot*3+mat
     match id:
+        "wardrobe":
+            wardrobe=not wardrobe
         "rest": result=state.settle()
         "expand": result=state.expand()
         "new": result=state.make(mat)
@@ -222,7 +252,19 @@ func run(id):
             confirm=false
             result=state.salvage(selected)
             if not state.stash.has(selected): selected=""
-        "install": result=state.install(id_part)
+        "install":
+            result=state.install(id_part,used)
+            used=-1
+        "cycle":
+            var choices=[-1]
+            for j in state.returned.size():
+                if state.returned[j].id==id_part: choices.append(j)
+            used=choices[(choices.find(used)+1)%choices.size()]
+        "flip": model.facing=1-model.facing
+        "weapon":
+            if state.active>=0:
+                state.current().weapon=(state.current().weapon+1)%3
+                result=weapon_label(state.current())
         "advance": result=state.advance()
         "prev": offset=maxi(0,offset-1); selected=""; confirm=false
         "next": offset+=1; selected=""; confirm=false
@@ -236,12 +278,22 @@ func run(id):
             tab=2
             offset=0
         _:
-            if id.begins_with("pick"):
+            if id.begins_with("equip"):
+                if state.active<0: return
+                state.current().weapon=index
+                result=weapon_label(state.current())
+            elif id.begins_with("suit") or id=="ornate":
+                if state.active<0: return
+                var r=state.current()
+                r.armor=index if id!="ornate" else 0
+                r.plain=id!="ornate"
+                result="已更新出击外观  ·  "+state.roster[state.active].name
+            elif id.begins_with("pick"):
                 if index<state.roster.size() and state.roster[index].job<0:
                     state.active=index
                     result="已选定出击人偶"
-            elif id.begins_with("mat"): mat=index
-            elif id.begins_with("slot"): slot=index
+            elif id.begins_with("mat"): mat=index; used=-1
+            elif id.begins_with("slot"): slot=index; used=-1
             elif id.begins_with("job"): job=index
             elif id.begins_with("send"): result=state.hire(index,job)
             elif id.begins_with("tech"): result=state.study(index)
@@ -264,7 +316,7 @@ func bounds(i):
 func nearest():
     var best=118.
     var found=-1
-    for i in 7:
+    for i in 8:
         var r=bounds(i)
         var d=feet.distance_to(feet.clamp(r.position,r.end))
         if d<best:
@@ -274,12 +326,11 @@ func nearest():
 
 func walkable(p):
     if p.x<96 or p.x>1344 or p.y<256 or p.y>788: return false
-    for i in 7:
+    for i in 8:
         if bounds(i).grow_individual(15,12,15,36).has_point(p): return false
     if p.y<340 and (p.x<150 or p.x>1290 or absf(p.x-720)<186): return false
     if p.y>665 and (p.x<251 or p.x>1189): return false
     if state.capacity==4 and p.y<355 and absf(p.x-477)<43: return false
-    if state.crafted and 381<p.x and p.x<476 and 477<p.y and p.y<562: return false
     if state.recycled>=3 and 478<p.x and p.x<583 and 662<p.y and p.y<758: return false
     return true
 
@@ -296,9 +347,10 @@ func handle(event):
             match event.keycode:
                 KEY_M: leave(true)
                 KEY_E:
-                    if near>=0: open(near)
+                    if near>=0: open(8 if near==7 else near)
                     else: tell("靠近设施按 E，或直接点击设施")
                 KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7: open(event.keycode-KEY_1)
+                KEY_8: open(8)
     elif event is InputEventMouseMotion:
         lab.hover=lab.at(event.position)
         Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if lab.hover!="" else Input.CURSOR_ARROW)
@@ -364,18 +416,17 @@ func _draw():
     if state.phase>=2: decor(7,836,349,104)
     if state.phase>=3:
         for side in [-1,1]: decor(15,720+side*183,342,61)
-    if state.crafted>0: decor(8,421,541,103)
     if state.recycled>=3: decor(13,513,737,112)
     if state.archive.size()>2: decor(14,993,319,74)
     if state.roster.any(func(d):return d.job>=0): decor(12,939,731,121)
     if state.capacity==4: art(self,18,Rect2(438,174,82,155))
-    for i in 7:
+    for i in 8:
         var d=bounds(i)
         var hot=page<0 and (lab.hover=="station"+str(i) or near==i)
         light(CENTERS[i]+Vector2(0,d.size.y*.42),d.size*Vector2(1.68,.64),Color("03060af0"))
-        art(self,i,Rect2(d.position+Vector2(6,11),d.size),Color("03081582"))
+        art(self,8 if i==7 else i,Rect2(d.position+Vector2(6,11),d.size),Color("03081582"))
         if hot: light(CENTERS[i],d.size*1.7,Color("ffbf4566"))
-        art(self,i,d,Color(1.24,1.18,1.08) if hot else Color.WHITE)
+        art(self,8 if i==7 else i,d,Color(1.24,1.18,1.08) if hot else Color.WHITE)
     for i in 3:
         if state.research[i]: decor(9+i,989+i*33,544,65)
     for i in 32:
@@ -403,10 +454,11 @@ func hud():
     label("人偶   %d / %d"%[state.roster.size(),state.capacity],642,44,18)
     label("应急储备   %d 日"%state.reserve,807,44,18,JADE if state.reserve else Color("ffa497"))
     if page<0:
+        if state.active>=0: btn("health","结构诊断   P",44,101,162,false,State.Body.fatal(state.current().health))
         btn("store","物资库  Tab",960,16,137)
         btn("rest","结束今日",1109,16,117)
         btn("city","前往城区   M",1238,16,168,true)
-        for i in 7:
+        for i in 8:
             var key="station"+str(i)
             var hot=lab.hover==key or near==i
             var r=bounds(i)
@@ -435,29 +487,31 @@ func hud():
         lab.line(Vector2(0,833),Vector2(1440,833),GOLD)
         var title=state.roster[state.active].name if state.active>=0 else "前往陈列架制造人偶"
         label("出击   "+title,39,874,17,GOLD)
-        label("点击设施   /   1 – 7 快捷进入        WASD 移动    Shift 奔跑    E 互动    H 精细装配",343,874,17,DIM)
+        label("点击设施   /   1 – 8 快捷进入        WASD 移动    Shift 奔跑    E 互动    H 精细装配",343,874,17,DIM)
         label("每日维持   −%d 通用废料"%state.upkeep(),1216,874,17,JADE)
     elif page==7: warehouse()
     else: modal()
     if duration>0. or not state.writable or state.dirty:
         var s="工坊进度未能保存，请检查本地存档" if not state.writable or state.dirty else tip
-        lab.box(Rect2(380,775,680,44),INK,GOLD)
-        label(s,380,804,17,GOLD,680)
+        var top=627 if page<0 else 775
+        lab.box(Rect2(395,top,650,44),INK,GOLD)
+        label(s,395,top+29,17,GOLD,650)
 
 func modal():
     lab.box(Rect2(0,0,1440,900),Color("030911a6"))
     lab.panel(228,151,984,596)
     lab.box(Rect2(241,164,310,570),Color("131e2afc"))
-    lab.text(TITLES[page],241,231,32,GOLD,310,lab.serif)
-    var size=SIZES[page]*minf(247./SIZES[page].x,248./SIZES[page].y)
+    var station=7 if page==8 else page
+    lab.text(TITLES[station],241,231,32,GOLD,310,lab.serif)
+    var size=SIZES[station]*minf(247./SIZES[station].x,248./SIZES[station].y)
     lab.ui.draw_texture_rect(glow,Rect2(251,257,290,300),false,Color("57727577"))
-    art(lab.ui,page,Rect2(Vector2(396,400)-size*.5,size))
-    var info=[State.STAGES[state.phase],"已持有 %d / %d 具"%[state.roster.size(),state.capacity],"累计制造 %d 件"%state.crafted,"永久技术 %d / 3"%state.research.count(true),"累计拆解 %d 件"%state.recycled,"搬运收入 +%d / 日"%state.income(),"部件图鉴 %d / 21"%state.known.size()]
-    label(info[page],241,588,21,JADE,310)
+    if page!=2: art(lab.ui,page,Rect2(Vector2(396,400)-size*.5,size))
+    var info=[State.STAGES[state.phase],"已持有 %d / %d 具"%[state.roster.size(),state.capacity],state.roster[state.active].name if state.active>=0 else "暂无出击人偶","永久技术 %d / 3"%state.research.count(true),"累计拆解 %d 件"%state.recycled,"搬运收入 +%d / 日"%state.income(),"部件图鉴 %d / 21"%state.known.size(),"累计制造 %d 件"%state.crafted]
+    label(info[station],241,588,21,JADE,310)
     label("通用废料   %d"%state.stock,241,633,17,DIM,310)
     btn("close","返回工坊    Esc",282,666,226)
-    var title=["复苏研究","选择出击人偶","部件制造与替换","永久技术","库存拆解","人偶出勤","工坊记录"]
-    lab.text(title[page],593,220,26,PAPER,0,lab.serif)
+    var title=["复苏研究","选择出击人偶","试装与替换","永久技术","库存拆解","人偶出勤","工坊记录","部件制造"]
+    lab.text(title[station],593,220,26,PAPER,0,lab.serif)
     lab.line(Vector2(594,245),Vector2(1171,245),Color("726249"))
     match page:
         0:
@@ -488,7 +542,12 @@ func modal():
             else: label("缺少出击人偶时，可免费制造一具粗制人偶。",595,590,17,JADE)
             btn("new","免费制造粗制人偶" if state.active<0 else "制造人偶   −10 通用废料",595,649,277,true)
             if state.capacity<4: btn("expand","扩建槽位   −8 通用废料",885,649,276)
-        2:
+        2,8:
+            if page==2 and state.active>=0 and state.current().format==2:
+                btn("wardrobe","部件装配" if wardrobe else "素体与装备",985,185,176,false,wardrobe)
+                if wardrobe:
+                    draw_wardrobe()
+                    return
             materials(275)
             for i in 7:
                 lab.button("slot"+str(i),lab.SLOTS[i],595+i*82,342,74,40,i==slot,16)
@@ -497,16 +556,19 @@ func modal():
             if not lab.doll.skin.classic:
                 lab.illustration(slot,mat if slot<3 else [mat,mat,mat],Vector2(913,435),1.28)
             label("库存  × %d"%state.spare.count(id),1043,449,17,JADE)
+            if page==2:
+                draw_install(id)
+                return
             btn("make","制造    −%d 通用废料"%state.price(),595,479,279,true)
-            btn("install","替换出击人偶部件",886,479,275)
-            label("替换将消耗一件库存，旧部件报废。",595,557,16,DIM)
+            btn("bench","前往组装台   3",886,479,275)
+            label("制造只将新件放入库存。安装请前往组装台。",595,557,16,DIM)
             var need=state.recipe(mat)
             var tool=Loot.item(need[0]).name if need[0]!="" else "缺"+Loot.item(Loot.TOOLS[mat][0]).name+"等工具"
             var raw=Loot.item(need[1]).name+" ×1" if need[1]!="" else "缺"+"或".join(Loot.PART_GROUPS[mat])+"原料"
             label(tool+"（保留） ＋ "+raw,595,605,16,JADE)
             if "" not in need: btn("special","用原料制造",1007,578,154,false,true)
             else: btn("store","物资库",1007,578,154)
-            btn("detail","进入精细装配    H",595,655,566)
+            label("独立编辑器 H 仅供试验，不修改出击人偶。",595,688,16,DIM)
         3:
             for i in 3:
                 var y=286+i*123
@@ -562,9 +624,84 @@ func modal():
                     var i=offset*6+j
                     if i>=entries.size(): break
                     var e=entries[i]
-                    label(e if tab==0 else "第 %02d 日    %s    遗失"%[e.day,e.name],595,355+j*47,16,DIM)
+                    label(e if tab==0 else "第 %02d 日    %s    "%[e.day,e.name]+e.get("cause","遗失"),595,355+j*47,16,DIM)
                 if tab==2 and state.active>=0:
                     btn("lost",("确认遗失  " if confirm else "模拟遗失  ")+state.roster[state.active].name,595,657,256,false,confirm)
+
+func weapon_label(r):
+    var name=Forms.item(Forms.WEAPONS[r.weapon]).name if r.weapon and r.get("plain",false) else lab.WEAPONS[r.weapon]
+    return ["空手","单手","双手"][Forms.hands(r.weapon)]+("  ·  "+name if r.weapon else "")
+
+func draw_wardrobe():
+    var r=state.current()
+    configure(model,r,Vector2(395,412),.48)
+    btn("flip","转身",337,517,118)
+    var plain=r.get("plain",false)
+    var armor=Forms.read_armor(r)
+    label("武器",595,285,20,GOLD)
+    label("防具",595,486,20,GOLD)
+    btn("ornate","礼装",1044,454,116,false,not plain)
+    for i in 3:
+        var x=595+i*192
+        var id=Forms.WEAPONS[i]
+        gear_card("equip"+str(i),x,302,id,r.weapon==i,"空手" if not i else Forms.item(id).name if plain else lab.WEAPONS[i],"卸下武器" if not i else "单手" if i==1 else "双手")
+        id="" if not i else Forms.PREFIX[i-1]+"_armor"
+        gear_card("suit"+str(i),x,506,id,plain and armor==i,Forms.SETS[i],"卸下防具" if not i else "整套")
+    var tip_text="武器与防具分别保存。切换防具时整套替换，不改变部件耐久。"
+    if r.weapon and not model.has_weapon():
+        tip_text="当前武器已收起。"+("双手武器需要两条可用手臂。" if model.two_handed() else "单手武器需要右臂可用。")
+    label(tip_text,595,686,16,JADE)
+
+func gear_card(key,x,y,id,on,title,detail):
+    lab.button(key,"",x,y,181,128,on)
+    if id=="":
+        label(title,x,y+57,19,GOLD if on else PAPER,181)
+        label(detail,x,y+85,15,DIM,181)
+        return
+    var data=Forms.item(id)
+    var w=int(data.grid[0])
+    var h=int(data.grid[1])
+    var size=Vector2(w,h)*22
+    var pos=Vector2(x+54,y+64)-size*.5
+    for row in h:
+        for col in w:
+            if data.has("mask") and data.mask[row][col]==".": continue
+            lab.box(Rect2(pos+Vector2(col,row)*22,Vector2.ONE*22).grow(-1),Color("354357"),Color("556477"))
+    Pack.icon(lab,id,Rect2(pos,size))
+    label(title,x+108,y+45,17,GOLD if on else PAPER)
+    label(detail,x+108,y+69,15,JADE)
+    label("%d × %d"%[w,h],x+108,y+94,14,DIM)
+
+func draw_install(id):
+    if state.active<0:
+        label("请先在陈列架选择人偶",595,505,17,DIM)
+        return
+    var r=state.current().duplicate(true)
+    var idx=State.Body.SLOTS.find(slot)
+    var cond=State.Body.fresh() if used<0 else state.returned[used].health
+    var name="新品" if used<0 else "旧件 #%d"%(used+1)
+    var n=state.returned.filter(func(it): return it.id==id).size()
+    if used<0:
+        r.parts[slot]=mat if slot<3 else [mat,mat,mat]
+    else: r.parts[slot]=state.returned[used].parts
+    if idx>=0: r.health[idx]=cond
+    r.format=2
+    configure(model,r,Vector2(395,414),.46)
+    btn("flip","转身",337,517,118)
+    if n: btn("cycle",name+"   ·   切换旧件 (%d)"%n,595,479,273)
+    else: label("新品   ·   暂无同类旧件",595,506,16,DIM,273)
+    if used>=0 or state.spare.has(id): btn("install","确认装配",884,479,277,true)
+    else: label("仅预览  ·  无新品库存",884,506,16,DIM,277)
+    if idx>=0:
+        var old=state.current().health[idx]
+        var desc="已脱落" if old.gone else "%d / %d"%[old.hp,old.cap]
+        label("部位耐久    "+desc+"    →    %d / %d    ·    "%[cond.hp,cond.cap]+State.Body.status(cond),595,564,17,JADE)
+    else: label("核心防护与躯干共用耐久。",595,564,17,JADE)
+    var tip_text="拆下的部件按原状态返库。可在大厅按 P 维修。"
+    if slot==3 and mat==1 and cond.hp>0: tip_text="机械右上臂可用时，近战冲击强度 +1。旧件按原状态返库。"
+    label(tip_text,595,609,16,DIM)
+    btn("weapon","切换武器   ·   "+weapon_label(r),595,651,280)
+    btn("detail","独立试装   H",888,651,273)
 
 func paginate(n,count):
     var pages=maxi(1,ceili(float(n)/count))
@@ -631,4 +768,4 @@ func warehouse():
         else: label("已登记  ·  永久保留",817,612,17,JADE,410)
     if selected in Loot.BOOKS: btn("station3","前往研究台",852,650,333,true)
     elif selected in Loot.CLUES: btn("station0","前往生命维持舱",852,650,333,true)
-    else: btn("assembly","前往组装台",852,650,333,true)
+    else: btn("assembly","前往制造台",852,650,333,true)

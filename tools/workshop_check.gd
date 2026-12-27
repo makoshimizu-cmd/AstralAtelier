@@ -78,8 +78,9 @@ func run():
     check(state.roster.size()==3 and state.capacity==3,"rack")
     await click("close")
     await frame("collection")
-    await key(KEY_3)
+    await key(KEY_8)
     await click("make")
+    await click("bench")
     await click("install")
     check(state.roster[0].record.parts[3][0]==2,"install")
     hall.duration=0
@@ -88,7 +89,7 @@ func run():
     check(not hall.visible and lab.doll.modules[3][0]==2,"detail")
     await click("set1")
     await key(KEY_H)
-    check(state.roster[0].record.parts[0]==1 and hall.visible,"sync")
+    check(state.roster[0].record.parts[0]==0 and hall.visible,"independent editor")
     await click("station4")
     await frame("scrap")
     for id in [3,10,18]: await click("scrap"+str(id))
@@ -112,7 +113,9 @@ func run():
     await click("city")
     check(lab.exploring,"city")
     await key(KEY_ESCAPE)
-    check(hall.visible and state.day==2,"escape")
+    check(lab.city.pack.quitting,"escape pauses")
+    await click("abandon")
+    check(hall.visible and state.day==3,"abandon")
     await key(KEY_M)
     var c=lab.city
     for i in [0,3]:
@@ -132,7 +135,7 @@ func run():
         c.update_view(Vector2(0,70),.1)
     c.feet=c.Model.EXITS[0][0]+Vector2(0,110)
     await key(KEY_E)
-    check(hall.visible and state.clues==[true,true] and state.day==3,"extraction")
+    check(hall.visible and state.clues==[true,true] and state.day==4,"extraction")
     await key(KEY_ESCAPE)
     state.stock+=40
     await click("station3")
@@ -167,7 +170,7 @@ func run():
         reachable[hall.nearest()]=true
         for dir in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
             pending.append(pos+dir*12)
-    for i in 7: check(reachable.has(i),"unreachable station "+str(i))
+    for i in 8: check(reachable.has(i),"unreachable station "+str(i))
     hall.feet=Vector2(720,544)
     await click("station6")
     await frame("archive")
@@ -184,7 +187,7 @@ func run():
     check(state.roster[state.active].rough,"fallback")
     var saved=hall.State.new()
     saved.start({})
-    check(saved.phase==3 and saved.day==3 and saved.roster==state.roster and saved.losses==state.losses,"persistence")
+    check(saved.phase==3 and saved.day==4 and saved.roster==state.roster and saved.losses==state.losses,"persistence")
     saved.stock=0
     for d in saved.roster: d.job=-1
     saved.settle()

@@ -1,5 +1,6 @@
 extends Node2D
 ## Positive Y is the longitudinal axis of each cutout. All IK math is in rig space.
+const Forms=preload("res://forms.gd")
 const Motion = preload("res://motion.gd")
 const ACTIONS = ["待机", "行走", "奔跑", "挥击", "闪避", "受击", "倒下", "连斩", "重击", "格挡", "施法", "拾取"]
 const DURATIONS = [3.6, 1.1, 0.68, 1.25, 0.95, 0.94, 2.3, 1.15, 1.55, 1.6, 1.8, 1.05]
@@ -19,6 +20,7 @@ var rest_rot := {}
 var layers := {}
 var part_tune := {}
 var bone_tune := {}
+var limp=[false,false,false,false]
 var lost := [false, false, false, false]
 var highlight_bone := ""
 var highlight_part := ""
@@ -100,7 +102,7 @@ func limb_art(k,n):
     var outer = near_side(k)
     if part=="hand":
         var picking = action==11 and k==pick_hand() and phase>.30 and phase<.66
-        var closed = (k==0 and weapon!=0 and not lost[0]) or (action in [3,7,8] and k==attack_hand()) or (action==9 and k==attack_hand()) or (action==2 and not legs_gone()) or picking
+        var closed = (has_weapon() and (k==0 or two_handed())) or (action in [3,7,8] and k==attack_hand()) or (action==9 and k==attack_hand()) or (action==2 and not legs_gone()) or picking
         if closed: return "hold" if outer else "grasp"
         return "hand" if outer else "palm"
     if not outer and part in ["upper","lower","foot"]: return part+"_inner"
@@ -126,10 +128,17 @@ func pick_hand() -> int:
     if not lost[0]: return 0
     return -1
 
+func two_handed() -> bool:
+    return Forms.hands(weapon)==2
+
 func has_weapon() -> bool:
-    return weapon!=0 and not lost[0]
+    if weapon==0 or lost[0]: return false
+    if not two_handed(): return true
+    # Free both palms during ground support, picking up and manual posing.
+    return not lost[1] and not legs_gone() and not (leg_one() and action==1) and action!=11 and not targets.has(0) and not targets.has(1)
 
 func bone_lost(id:String) -> bool:
+    if skin.basic() and id.begins_with("hair"): return true
     for k in 4:
         if lost[k] and id.length()==3 and id.begins_with(KEYS[k]): return true
     return id=="grip" and lost[0]
@@ -195,7 +204,7 @@ func layer_key(id:String) -> String:
     if id.ends_with("Joint"): return id.substr(0, id.length()-5)
     match id:
         "cap", "face", "fringe", "portrait": return "head"
-        "coat": return "torso"
+        "coat","shoulder": return "torso"
         "skirt": return "hip"
         "stone", "glow": return "core"
         "neck_skin": return "neck"
@@ -465,11 +474,18 @@ func pose(blend:float=1.):
     var body = modules[1]
     var core = modules[2]
     var blink = int((phase>.47 and phase<.505 and action==0) or hit>.36 or fall>.25 or burst>.35)
+    var plain=skin.basic()
+    var coat=plain and skin.armor>0
+    var turn=lateral if plain else 1.
     sprite("neck_skin","neck","neck",body if skin.classic else [1,1,0][body],5)
-    sprite("coat","body","chest",body,7,Vector2.ZERO,.96)
-    sprite("skirt","pelvis","hip",body,6,Vector2.ZERO,.96)
+    sprite("coat","body","coat" if coat else "chest",skin.armor-1 if coat else body,7,Vector2.ZERO,.96*turn)
+    if coat:
+        # Only the near shoulder cap sits above the upper arm as it swings.
+        sprite("shoulder","body","shoulder",skin.armor-1,12,Vector2.ZERO,.96*turn)
+    sprite("skirt","pelvis","skirt" if coat else "hip",skin.armor-1 if coat else body,8 if coat else 6,Vector2.ZERO,.96*turn)
     # The position belongs to the chest socket, the pulse to the selected core.
     var socket = Vector2(9,-56) if skin.classic else [Vector2(0,-57),Vector2(0,-72),Vector2(0,-53)][body]
+    if plain: socket=Vector2(19,-70) if body==1 else Vector2(21,-63)
     bones.core.position = Vector2(lateral*(socket.x+74*spread),socket.y-8*spread)
     var pulse = .055*sin(t*2)
     if not skin.classic:
@@ -484,6 +500,11 @@ func pose(blend:float=1.):
     var glow = sprite("glow","core","aura",core if skin.classic else [1,1,0][core],10,Vector2.ZERO,power*.75,power*.75)
     glow.modulate = Color.WHITE if skin.classic else [Color("ff4864"),Color("ffad55"),Color("4deeff")][core]
     glow.modulate.a = (.65 if skin.classic else .48+2.*pulse)*(1.-fall)
+    if coat and spread<.1:
+        stone.visible=false
+        glow.visible=false
+    elif plain:
+        glow.modulate.a*=.45
     # One set of cutouts for both facings. Shift the face within the hair silhouette.
     if skin.classic:
         sprite("cap","head","cap",h,-20,Vector2.ZERO,lateral)
@@ -510,11 +531,11 @@ func pose(blend:float=1.):
         bones[id].position = Vector2(75*d-6*lateral,-62) if skin.classic else Vector2(68*d-5*lateral,-69)
         var flutter = .032*sin(t-1.) if moving or action==0 else 0.
         bones[id].rotation = d*(-.08+flutter)+lean*trail
-        sprite("tail"+str(s),id,"tail",h,-21,Vector2.ZERO,d*.91,.94)
+        if not plain: sprite("tail"+str(s),id,"tail",h,-21,Vector2.ZERO,d*.91,.94)
         if skin.classic: sprite("bow"+str(s),id,"bow",h,16 if s<0 else 10,Vector2.ZERO,d)
 
     for k in 4:
-        if lost[k]: continue
+        if lost[k] and not limp[k]: continue
         var arm = k<2
         var chain = chain_data(k)
         var key = KEYS[k]
@@ -526,12 +547,16 @@ func pose(blend:float=1.):
         var b = bones[key+"1"]
         var end = bones[key+"2"]
         var width = .92 if skin.classic else 1.03
+        if plain: width=(.88 if coat else .76) if arm else .84
         var x = d*chain.start[0]*(width if not moving else (.72 if arm else .58))+(d*spread*(54 if arm else 21))
         if arm and prone:
             x = d*(20.+54.*spread)
         elif not arm and leg_one:
             x = d*(10.+21.*spread)
         a.position = Vector2(x,chain.start[1]+(spread*15 if not arm else 0))
+        if plain and arm and not prone:
+            a.position.y+=14.
+            if near_limb: a.position.x+=lateral*4.
         var len0 = chain.lengths[0]*bone_len(key+"0")
         var len1 = chain.lengths[1]*bone_len(key+"1")
         b.position = Vector2(0,len0)
@@ -671,6 +696,9 @@ func pose(blend:float=1.):
                 if leg_one:
                     delta -= Vector2(lean*23.,62.)*sin(PI*fall)
             end_angle += root.rotation*fall
+        if limp[k]:
+            delta=Vector2(-lean*(48 if arm else 113),clampf(167.-origin.y,26.,len0+len1-2.))
+            end_angle=lean*.5
         if targets.has(k):
             delta = targets[k]-origin
         if bend_flip.get(k,false):
@@ -689,12 +717,27 @@ func pose(blend:float=1.):
             var part = key+str(n)
             var off = Vector2(0,spread*n*24)
             var flip = limb_flip(k,n)
-            var item = sprite(part+"Skin",part,limb_art(k,n),mats[n],z+n,off,flip,bone_len(part))
-            item.modulate = Color.WHITE if near_limb else Color(.65,.69,.8)
+            var art=limb_art(k,n)
+            var surface=mats[n]
+            var fitted=false
+            if coat and arm and n==1:
+                art="cuff"
+                surface=skin.armor-1
+                fitted=true
+            if coat and not arm and n>=1:
+                art="boot" if n==1 else "toe"
+                surface=skin.armor-1
+                flip=lateral
+                fitted=true
+            var item = sprite(part+"Skin",part,art,surface,z+n,off,flip,bone_len(part))
+            if coat and arm and n==0 and near_limb:
+                item.z_index-=z-11
+                fitted=true
+            item.modulate = Color("997373") if limp[k] else Color.WHITE if near_limb else Color(.65,.69,.8)
             var material = mats[n]
             var prev = body if n==0 else mats[n-1]
             var style = connector-1 if connector else (maxi(prev,material) if skin.classic else material)
-            if style<3:
+            if style<3 and not fitted:
                 var r = chain.radii[n]/14.0*(1. if skin.classic else (1.07 if arm else 1.14))
                 var joint = "joint"+str(style) if skin.classic else "joint"
                 var cover = sprite(part+"Joint",part,joint,material if skin.classic else style,z+3,off,r,r)
@@ -753,19 +796,65 @@ func pose(blend:float=1.):
         var limit = acos(clampf((point("grip").y-191.)/reach_px,-1.,1.))
         blade_angle = clampf(blade_angle,-limit,limit)
     bones.grip.rotation = -absolute_angle("ra2")+blade_angle
-    if weapon and not lost_ra:
-        var palm_z = layers.ra2Skin.z_index
+    if has_weapon():
+        var palm_z = 20 if two_handed() else layers.ra2Skin.z_index
         var grip_offset = Vector2(0,spread*48).rotated(-bones.grip.rotation)
+        if two_handed(): grip_offset.y+=-24. if near_side(0) else 24.
         sprite("tool","grip","staff" if weapon==2 else "blade",modules[3][2],palm_z-1,grip_offset)
     apply_tunes()
     if not previous_pose.is_empty():
         apply_transition(blend)
+    if has_weapon() and two_handed():
+        hold_staff(lateral,guard,lift,burst,prep+prep7+prep8,slash+slash7+slash8,fall)
     hit_points = {0:point("head")+Vector2(0,-79*head_percent*.01).rotated(absolute_angle("head")),1:point("body"),2:point("core")}
     for k in 4:
         hit_points[3+k] = point(KEYS[k]+"1")
     slash_fx.z_index = layers.ra2Skin.z_index-2 if has_weapon() and action in [3,7,8] else 27
     slash_fx.queue_redraw()
     overlay.queue_redraw()
+
+# Solve both wrists on a single shaft after pose blending. The right hand
+# owns the grip node. The near hand is always the lower of the two.
+func hold_staff(side,guard,lift,burst,wind,drive,fall):
+    var step = sin(phase*TAU) if action in [1,2] else 0.
+    var angle = .83+.065*step-.32*guard-.36*lift+.88*burst
+    angle+=(-.66*wind+1.23*drive) if action!=7 else (1.05*wind-.58*drive)
+    angle=side*lerpf(angle,1.46,fall)
+    var axis=Vector2(sin(angle),-cos(angle))
+    var center=point("body")+Vector2(side*(50.+4.*step+9.*drive-14.*wind),10.-14.*guard-12.*lift-9.*wind)
+    if leg_one(): center.y=minf(center.y,65.)
+    var offsets=[]
+    var wrist_angles=[]
+    for k in 2:
+        var tilt=side*(-.72 if near_side(k) else -.40)
+        wrist_angles.append(tilt)
+        offsets.append(axis*(-24. if near_side(k) else 24.)-Vector2(0,15.*bone_len(KEYS[k]+"2")).rotated(tilt))
+    # Keep the shared handle within the reach of both elbow chains.
+    var chain=chain_data(0)
+    for iteration in 4:
+        for k in 2:
+            var key=KEYS[k]
+            var base=point(key+"0")-offsets[k]
+            var v=center-base
+            var a=chain.lengths[0]*bone_len(key+"0")
+            var b=chain.lengths[1]*bone_len(key+"1")
+            var min_r=Vector2(a,0).distance_to(Vector2(-b,0).rotated(deg_to_rad(chain.bend[1])))
+            center=base+v.normalized()*clampf(v.length(),min_r+.02,a+b-.02)
+    for k in 2:
+        var key=KEYS[k]
+        var aim=center+offsets[k]-point(key+"0")
+        var bend=-side
+        var angles=solve(aim,chain.lengths[0]*bone_len(key+"0"),chain.lengths[1]*bone_len(key+"1"),-bend if bend_flip.get(k,false) else bend,chain.bend)
+        bones[key+"0"].rotation=angles.x-absolute_angle("body")
+        bones[key+"1"].rotation=angles.y
+        bones[key+"2"].rotation=wrist_angles[k]-absolute_angle(key+"1")
+        # Bring both hands in front of the shaft even when the right arm is far.
+        layers[key+"1Skin"].z_index=17 if near_side(k) else 5
+        layers[key+"2Skin"].z_index=22 if near_side(k) else 21
+        for n in [1,2]:
+            var ring=layers.get(key+str(n)+"Joint")
+            if ring and ring.visible: ring.z_index=23 if n==2 else 18 if near_side(k) else 6
+    bones.grip.rotation=angle-absolute_angle("ra2")
 
 func draw_slash():
     var mint = Color("7affdf")
@@ -844,6 +933,9 @@ func draw_slash():
             origin = point("core")
         elif cast_arm==0 and has_w:
             origin = point("grip")
+            if two_handed():
+                var y=layers.tool.position.y+skin.frame("staff",modules[3][2]).position.y+36.
+                origin=to_local(bones.grip.to_global(Vector2(0,y)))
         else:
             origin = point(KEYS[cast_arm]+"2")
         if phase>.20 and phase<.80:

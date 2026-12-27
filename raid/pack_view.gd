@@ -48,6 +48,9 @@ func under(p):
 
 func rotate_item():
     if dragging!=null:
+        var id=dragging.model.items[dragging.index].id
+        var height=dragging.model.mask_of(id,dragging.rot).size()
+        dragging.anchor=Vector2i(height-1-dragging.anchor.y,dragging.anchor.x)
         dragging.rot=(dragging.rot+1)%4
         return
     var hit=under(pointer)
@@ -86,7 +89,7 @@ func drop_at(p):
         if target==null: continue
         var origin=LEFT if target==bag else RIGHT
         if not Rect2(origin,Vector2(target.cols,target.rows)*CELL).has_point(p): continue
-        var pos=cell_at(p,origin)
+        var pos=cell_at(p,origin)-d.anchor
         var size=target.size_of({"id":it.id,"rot":d.rot})
         pos=pos.clamp(Vector2i.ZERO,Vector2i(target.cols,target.rows)-size)
         if target==model:
@@ -119,7 +122,9 @@ func handle(lab,e):
                 var hit=under(pointer)
                 if lab.hover!="": act(lab,lab.hover)
                 elif not quitting and not hit.is_empty():
-                    dragging={"model":hit[0],"index":hit[1],"rot":hit[0].items[hit[1]].rot,"start":pointer}
+                    var it=hit[0].items[hit[1]]
+                    var cell=cell_at(pointer,LEFT if hit[0]==bag else RIGHT)
+                    dragging={"model":hit[0],"index":hit[1],"rot":it.rot,"start":pointer,"anchor":cell-Vector2i(it.x,it.y)}
                     status=""
             elif dragging!=null: drop_at(pointer)
     if not showing:
@@ -149,13 +154,24 @@ func draw_grid(lab,model,pos):
             var r=Rect2(pos+Vector2(x,y)*CELL,Vector2.ONE*CELL)
             lab.box(r.grow(-2),Color("192634"),Color("344455"))
             lab.diamond(r.get_center(),2,Color("384554"))
-    for it in model.items:
+    var hovered=model.index_at(cell_at(pointer,pos))
+    for index in model.items.size():
+        var it=model.items[index]
         var size=Vector2(model.size_of(it))*CELL
         var r=Rect2(pos+Vector2(it.x,it.y)*CELL,size).grow(-2)
         var color=hue(it.id)
-        var hot=r.has_point(pointer)
-        lab.box(r,Color("3b4b57") if hot else Color("23303e"),color if hot else Color(color,.52),2 if hot else 1)
-        lab.line(r.position+Vector2(6,1),r.position+Vector2(22,1),color,2)
+        var hot=hovered==index
+        var areas=[r]
+        if Loot.item(it.id).has("mask"):
+            areas.clear()
+            var mask=model.mask_of(it.id,it.rot)
+            for y in mask.size():
+                for x in mask[y].length():
+                    if mask[y][x]=="#":
+                        areas.append(Rect2(pos+Vector2(it.x+x,it.y+y)*CELL,Vector2.ONE*CELL).grow(-2))
+        for area in areas:
+            lab.box(area,Color("3b4b57") if hot else Color("23303e"),color if hot else Color(color,.52),2 if hot else 1)
+        lab.line(areas[0].position+Vector2(6,1),areas[0].position+Vector2(22,1),color,2)
         icon(lab,it.id,r,it.rot)
         if it.count>1:
             lab.box(Rect2(r.end-Vector2(24,21),Vector2(24,21)),INK)
@@ -166,10 +182,10 @@ func draw(lab):
     lab.box(Rect2(0,0,1440,900),Color("030912bb"))
     if quitting:
         lab.panel(453,326,534,248)
-        lab.text("放弃本次探索？",453,392,29,GOLD,534,lab.serif)
-        lab.text("背包中的物资将全部遗失，本次不结算。",453,443,17,DIM,534)
+        lab.text("探索暂停",453,392,29,GOLD,534,lab.serif)
+        lab.text("放弃或关闭游戏将丢失背包，保留战损并结算一天。",453,443,17,DIM,534)
         lab.button("back","继续探索    Esc",498,487,214,46,false,17,true)
-        lab.button("abandon","放弃并返回",730,487,212,46)
+        lab.button("abandon","确认放弃",730,487,212,46)
         return
     lab.panel(190,151,1060,598)
     lab.thumb("core",1,Vector2(244,199),.83)
@@ -208,7 +224,7 @@ func draw(lab):
     if dragging!=null and pointer.distance_to(dragging.start)>=6:
         var id=dragging.model.items[dragging.index].id
         var size=Vector2(bag.size_of({"id":id,"rot":dragging.rot}))*CELL
-        icon(lab,id,Rect2(pointer-Vector2.ONE*CELL*.5,size),dragging.rot,Color(1,1,1,.84))
+        icon(lab,id,Rect2(pointer-(Vector2(dragging.anchor)+Vector2.ONE*.5)*CELL,size),dragging.rot,Color(1,1,1,.84))
 
 static func purpose_text(id):
     var d=Loot.item(id)

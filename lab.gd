@@ -1,6 +1,9 @@
 extends Node2D
+const Body=preload("res://raid/condition.gd")
+var diagnosis=preload("res://raid/condition_view.gd").new()
 const Motion = preload("res://motion.gd")
 const Doll = preload("res://doll.gd")
+const Forms = preload("res://forms.gd")
 const Backdrop = preload("res://backdrop.gd")
 const SLOTS = ["头部","躯体","核心","右臂","左臂","右腿","左腿"]
 const CLASSIC_NAMES = [["月白双子","赤铜绯羽","夜紫星纱"],["白瓷礼装","赤金重甲","幽晶法衣"],["潮汐之心","炉火之心","星辰之心"]]
@@ -108,10 +111,12 @@ func _ready():
     hall.z_index=-80
     hall.visible=false
     add_child(hall)
-    if start_in_hall: hall.enter()
+    if start_in_hall:
+        doll.skin.plain=true
+        hall.enter()
 
 func record():
-    return {"format":1 if doll.skin.classic else 2,"head":doll.head_percent,"parts":doll.modules.duplicate(true),"joint":doll.connector,"weapon":doll.weapon,"pt":doll.part_tune.duplicate(true),"bt":doll.bone_tune.duplicate(true),"lost":doll.lost.duplicate()}
+    return {"format":1 if doll.skin.classic else 2,"plain":doll.skin.plain,"armor":doll.skin.armor,"head":doll.head_percent,"parts":doll.modules.duplicate(true),"joint":doll.connector,"weapon":doll.weapon,"pt":doll.part_tune.duplicate(true),"bt":doll.bone_tune.duplicate(true),"lost":doll.lost.duplicate()}
 
 func text(s,x,y,size=17,c=WHITE,width=0,font=null):
     var f = sans if font==null else font
@@ -195,6 +200,7 @@ func current(j):
     return mats[0] if mats[0]==mats[1] and mats[1]==mats[2] else -1
 
 func slot_parts(j:int) -> Array:
+    if j==0 and doll.skin.basic(): return ["head"]
     match j:
         0: return ["head","hair-1","hair1"]
         1: return ["torso","hip","neck"]
@@ -205,6 +211,7 @@ func slot_parts(j:int) -> Array:
         _: return ["ll0","ll1","ll2"]
 
 func slot_bones(j:int) -> Array:
+    if j==0 and doll.skin.basic(): return ["neck","head"]
     match j:
         0: return ["neck","head","hair-1","hair1"]
         1: return ["pelvis","body","neck","core"]
@@ -295,6 +302,9 @@ func draw_ui():
     if field or not fine:
         doll.highlight_bone = ""
         doll.highlight_part = ""
+    if diagnosis.showing:
+        diagnosis.draw(self)
+        return
     if hall.visible:
         hall.hud()
         return
@@ -312,8 +322,8 @@ func draw_ui():
         box(Rect2(0,815,1440,85),PANEL)
         text("W A S D  移动    Shift  奔跑    J  挥击(连按连斩)    K  闪避    L  格挡    U  重击    I  施法    O  拾取    H  受击    B  骨骼",0,866,17,WHITE,1440)
         return
-    var names = CLASSIC_NAMES if doll.skin.classic else NAMES
-    var series = CLASSIC_SERIES if doll.skin.classic else SERIES
+    var names = CLASSIC_NAMES if doll.skin.classic else Forms.NAMES if doll.skin.basic() else NAMES
+    var series = CLASSIC_SERIES if doll.skin.classic else Forms.SERIES if doll.skin.basic() else SERIES
     var materials = CLASSIC_MATERIAL if doll.skin.classic else MATERIAL
     var colors = CLASSIC_COLORS if doll.skin.classic else COLORS
     var joints = CLASSIC_JOINTS if doll.skin.classic else JOINTS
@@ -327,6 +337,10 @@ func draw_ui():
     button("save","保存装配",1066,25,126,42)
     button("field","试动场",1203,25,84,42,false,16)
     button("city","城区  M",1297,25,99,42,false,17,true)
+    text("防具",466,132,16,GOLD)
+    for i in 3:
+        button("suit"+str(i),Forms.SETS[i],516+i*118,108,109,36,doll.skin.basic() and doll.skin.armor==i,16)
+    button("ornate","礼装",870,108,109,36,not doll.skin.classic and not doll.skin.plain,16)
     panel(44,123,304,593)
     text("素体装配",69,166,24,WHITE,0,serif)
     var intact = 7
@@ -379,13 +393,14 @@ func draw_ui():
         text("全身",1338,414,14,MUTED)
         for n in 5:
             button("join"+str(n),joints[n],1114+n*53,430,49,37,doll.connector==n,14)
-        text("右手持物",1116,509,17,WHITE)
-        if doll.lost[0] and doll.weapon:
-            text("右臂缺失 · 已收起",1250,509,14,MUTED)
-        elif not doll.skin.classic and doll.weapon:
-            text("随右手  ·  "+MATERIAL[doll.modules[3][2]],1264,509,14,COLORS[doll.modules[3][2]])
+        text("武器",1116,509,17,WHITE)
+        if doll.weapon:
+            var grip="单手 · 右手" if not doll.two_handed() else "双手 · 共同持握"
+            if not doll.has_weapon(): grip="已收起 · 需要双手" if doll.two_handed() else "已收起 · 需要右手"
+            text(grip,1190,509,14,MUTED,183)
         for n in 3:
-            button("item"+str(n),WEAPONS[n],1114+n*89,525,82,37,doll.weapon==n,15)
+            var title=Forms.item(Forms.WEAPONS[n]).name if doll.skin.basic() and n else WEAPONS[n]
+            button("item"+str(n),title,1114+n*89,525,82,37,doll.weapon==n,15)
         line(Vector2(1116,587),Vector2(1372,587))
         button("rig","骨骼 B",1114,607,64,41,doll.show_rig,13)
         button("spread","拆解 X",1183,607,64,41,explode,13)
@@ -404,8 +419,8 @@ func draw_ui():
     text(str(roundi(zoom*100))+"%",972,710,14,MUTED,64)
     button("plus","+",1034,687,34,34)
     if timer>0:
-        box(Rect2(540,99,360,39),Color("142433f5"),Color("566866"))
-        text(notice,540,125,16,MINT,360)
+        box(Rect2(540,149,360,39),Color("142433f5"),Color("566866"))
+        text(notice,540,175,16,MINT,360)
     box(Rect2(0,753,1440,147),PANEL)
     line(Vector2(0,753),Vector2(1440,753),Color("70604b"))
     text("动作预览",53,803,22,WHITE,0,serif)
@@ -523,7 +538,10 @@ func open_district():
     city.visible=true
     ui.z_index=170
     city.live=hall.away
+    if city.live: city.guard.parts=hall.state.current().health
     city.begin(randi_range(100000,999999))
+    if city.live:
+        Body.apply(doll,city.guard.parts)
     place_doll(Vector2.ZERO,0.)
 
 func place_doll(travel,dt):
@@ -540,7 +558,10 @@ func place_doll(travel,dt):
     shadow.scale=city.scale
 
 func city_command(id):
-    if id=="pack" and not city.overview:
+    if id=="health": diagnosis.toggle(self)
+    elif id.begins_with("aim") and city.guard.guarding():
+        city.guard.target=int(id.right(1))
+    elif id=="pack" and not city.overview:
         city.pack.open()
     elif id=="overview" and not city.district.indoor:
         city.overview=not city.overview
@@ -565,7 +586,7 @@ func city_command(id):
     ui.queue_redraw()
 
 func abandon():
-    if city.pack.bag.items.is_empty():
+    if not city.live and city.pack.bag.items.is_empty():
         toggle_field()
     else:
         city.pack.open()
@@ -628,7 +649,7 @@ func apply_record(data):
                 if not valid_index(m,3): return false
             result.append(parts[j].map(func(v):return int(v)))
     doll.head_percent=int(size_pct)
-    doll.skin.classic = data.format==1
+    doll.skin.restore(data)
     doll.modules=result
     doll.connector=int(data.joint)
     doll.weapon=int(data.weapon)
@@ -639,6 +660,7 @@ func apply_record(data):
     if lost_data is Array and lost_data.size()==4:
         for i in 4:
             lost_result[i] = bool(lost_data[i])
+    doll.limp.fill(false)
     doll.lost = lost_result
     return true
 
@@ -699,7 +721,14 @@ func command(id:String):
     if exploring and id!="field" and id!="rig":
         city_command(id)
         return
-    if id.begins_with("set"):
+    if id.begins_with("suit"):
+        doll.skin.classic=false
+        doll.skin.plain=true
+        doll.skin.armor=int(id.right(1))
+    elif id=="ornate":
+        doll.skin.classic=false
+        doll.skin.plain=false
+    elif id.begins_with("set"):
         var m = id.right(1).to_int()
         doll.skin.classic=false
         doll.connector=0
@@ -760,6 +789,8 @@ func command(id:String):
                 section=0
             "reset":
                 doll.skin.classic=false
+                doll.skin.plain=start_in_hall
+                doll.skin.armor=0
                 doll.head_percent=Doll.DEFAULT_HEAD
                 doll.modules=original.duplicate(true)
                 doll.connector=0
@@ -864,6 +895,16 @@ func scrub(p):
     doll.phase=clampf((p.x-217)/961,0,1)
 
 func _input(event):
+    if exploring and city.live and city.guard.failed_save:
+        if event is InputEventKey and event.pressed and event.keycode==KEY_P: city.guard.checkpoint(self)
+        return
+    if diagnosis.showing:
+        diagnosis.handle(self,event)
+        return
+    if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_P:
+        if (hall.visible and hall.page<0 and hall.state.active>=0) or (exploring and city.live and not city.overview and not city.pack.showing):
+            diagnosis.toggle(self)
+            return
     if hall.visible:
         hall.handle(event)
         return
@@ -1016,7 +1057,8 @@ func move_avatar(dt):
         if doll.legs_gone() and doll.arms_gone(): dash_scale = .21
         avatar+=dash_dir*dt*430*sin(PI*doll.phase)*dash_scale
     if exploring:
-        place_doll(avatar-old_pos,dt)
+        var mult=Body.speed(city.guard.parts) if city.live else 1.
+        place_doll((avatar-old_pos)*mult,dt)
         return
     avatar=avatar.clamp(Vector2(76,197),Vector2(1364,749))
     doll.position=avatar
@@ -1025,6 +1067,11 @@ func move_avatar(dt):
     shadow.position=avatar
 
 func _process(dt):
+    if exploring and city.live and city.guard.failed_save:
+        if diagnosis.showing: diagnosis.toggle(self)
+        ui.queue_redraw()
+        return
+    if diagnosis.showing: return
     if hall.visible:
         hall.tick(dt)
         return
@@ -1036,7 +1083,7 @@ func _process(dt):
         move_avatar(dt)
         if exploring and city.live:
             city.guard.tick(self,dt)
-            if city.guard.hp<=0:
+            if Body.fatal(city.guard.parts):
                 toggle_field()
                 return
     else:
@@ -1044,6 +1091,9 @@ func _process(dt):
         layout()
     if play:
         var speed = Motion.FIELD_RATE[doll.action] if field else SPEEDS[rate]
+        if exploring and city.live and doll.action in [3,7,8,9,10]:
+            for i in [0,1]:
+                if not doll.lost[i]: speed*=Body.factor(city.guard.parts[i])
         doll.phase+=dt*speed/Doll.DURATIONS[doll.action]
         if doll.phase>=1:
             if field and doll.action>=3: animate(0)

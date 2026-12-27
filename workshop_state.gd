@@ -2,7 +2,12 @@ extends RefCounted
 ## Expedition and workshop use separate save domains from the pose editor.
 const FILE = "user://workshop.cfg"
 const Loot=preload("res://raid/loot.gd")
+const Body=preload("res://raid/condition.gd")
 var stash={}
+var pending=false
+var returned=[]
+var recovery=""
+var backup_version=1
 const JOBS = ["物资搬运","废料回收","工坊协助"]
 const TECH = ["血肉再生","机械传导","塑造容器"]
 const NAMES = ["绯棘","铜铃","青瓷"]
@@ -32,7 +37,7 @@ const FIELDS=["day","stock","reserve","capacity","roster","serial","active","arc
 func start(record):
     var config=ConfigFile.new()
     if FileAccess.file_exists(FILE):
-        if config.load(FILE)==OK and config.get_value("atelier","revision",0) in [1,2]:
+        if config.load(FILE)==OK and config.get_value("atelier","revision",0) in [1,2,3]:
             var valid=true
             var stored=config.get_value("atelier","stash",{} if config.get_value("atelier","revision")==1 else null)
             valid=stored is Dictionary
@@ -42,11 +47,23 @@ func start(record):
                     if not (stored[key] is int) or stored[key]<=0 or not Loot.catalog.has(key): valid=false
             for k in FIELDS:
                 if typeof(config.get_value("atelier",k))!=typeof(get(k)): valid=false
+            var loaded=config.get_value("atelier","roster",[])
+            if valid:
+                for d in loaded:
+                    if not d is Dictionary or not d.get("record") is Dictionary or not Body.valid(Body.init(d.record)):
+                        valid=false
+                        break
             if valid:
                 stash=stored
                 for k in FIELDS: set(k,config.get_value("atelier",k))
                 if active>=-1 and active<roster.size() and research.size()==3 and clues.size()==2:
-                    needs_backup=config.get_value("atelier","revision")==1
+                    backup_version=config.get_value("atelier","revision")
+                    needs_backup=backup_version<3
+                    for d in roster: Body.init(d.record)
+                    returned=config.get_value("atelier","returned",[])
+                    if config.get_value("atelier","pending",false):
+                        recovery=fail_trip("探索中断")
+                        save()
                     return
         writable=false
     add(record,false)
@@ -57,14 +74,18 @@ func save():
     dirty=true
     if not writable: return false
     if needs_backup:
-        var backup="user://workshop.v1.cfg"
+        var backup="user://workshop.v%d.cfg"%backup_version
         if not FileAccess.file_exists(backup) and DirAccess.copy_absolute(FILE,backup)!=OK: return false
         needs_backup=false
     var cfg=ConfigFile.new()
-    cfg.set_value("atelier","revision",2)
+    cfg.set_value("atelier","revision",3)
+    cfg.set_value("atelier","pending",pending)
+    cfg.set_value("atelier","returned",returned)
     cfg.set_value("atelier","stash",stash)
     for k in FIELDS: cfg.set_value("atelier",k,get(k))
-    dirty=cfg.save(FILE)!=OK
+    var tmp=FILE+".tmp"
+    if cfg.save(tmp)!=OK: return false
+    dirty=DirAccess.rename_absolute(tmp,FILE)!=OK
     return not dirty
 
 func log_event(s):
@@ -75,6 +96,7 @@ func discover(id):
     if not known.has(id): known.append(id)
 
 func add(record,rough):
+    Body.init(record)
     serial+=1
     var title=("粗制" if rough else NAMES[record.parts[0]])+" · %02d"%serial
     roster.append({"name":title,"record":record.duplicate(true),"job":-1,"rough":rough})
@@ -102,7 +124,7 @@ func make(mat):
     if rough: mat=0
     var parts=[]
     for i in 7: parts.append(mat if i<3 else [mat,mat,mat])
-    add({"format":1 if rough else 2,"parts":parts,"head":80,"weapon":0,"joint":0},rough)
+    add({"format":1 if rough else 2,"plain":not rough,"parts":parts,"head":80,"weapon":0,"joint":0},rough)
     return "已制造  "+roster.back().name
 
 func expand():
@@ -174,18 +196,62 @@ func manufacture(id,special=false):
     discover(id)
     return "制成一件部件，已放入库存"
 
-func install(id):
+func current():
+    return roster[active].record if active>=0 else {}
+
+func fail_trip(reason):
+    pending=false
+    var outcome="人偶回收"
+    if active>=0 and Body.fatal(current().health):
+        var d=roster[active]
+        var old_name=d.name
+        var cause="头部毁坏" if d.record.health[4].hp<=0 else "躯干毁坏"
+        losses.push_front({"day":day,"name":old_name,"record":d.record.duplicate(true),"cause":cause})
+        var copy=d.record.duplicate(true)
+        copy.health=Body.init({})
+        copy.lost=[false,false,false,false]
+        serial+=1
+        var new_name=old_name.get_slice(" · ",0)+" · %02d"%serial
+        roster[active]={"name":new_name,"record":copy,"job":-1,"rough":d.rough}
+        outcome="遗失，补发 "+new_name
+        log_event(old_name+"  "+outcome)
+    settle()
+    var result=reason+"  ·  "+outcome+"，背包遗失，结算一日"
+    log_event(result)
+    return result
+
+func repair(i,grade):
+    if active<0: return "请先选择人偶"
+    var p=current().health[i]
+    var cost=Body.FEES[grade]
+    if stock<cost: return "通用废料不足"
+    if not Body.repair(p,grade): return "无法维修，请检查状态"
+    stock-=cost
+    current().lost=Body.flags(current().health)
+    return "维修完成  ·  "+Body.NAMES[i]+"  %d / %d"%[p.hp,p.cap]
+
+func install(id,used=-1):
     if active<0: return "请先制造出击人偶"
-    if not spare.has(id): return "库存不足，请先制造"
+    if used<0 and not spare.has(id): return "库存不足，请先制造"
+    if used>=returned.size() or (used>=0 and returned[used].id!=id): return "请重新选择旧件"
     var d=roster[active]
-    if d.record.format==1 and not d.rough: return "旧版素体请在精细装配中更换"
     var slot=id/3
     var mat=id%3
+    var idx=Body.SLOTS.find(slot)
+    var old=d.record.parts[slot]
+    var prior=d.record.health[idx] if idx>=0 else Body.fresh()
+    var incoming={"parts":mat if slot<3 else [mat,mat,mat],"health":Body.fresh()}
+    if used>=0:
+        if idx>=4 and returned[used].health.hp<=0: return "要害已毁坏，无法安装"
+        incoming=returned.pop_at(used)
+    else: spare.erase(id)
+    if not prior.gone and not (d.rough and d.record.format==1):
+        returned.append({"id":slot*3+(old if slot<3 else old[0]),"parts":old,"health":prior})
     d.record.format=2
-    d.record.parts[slot]=mat if slot<3 else [mat,mat,mat]
-    if slot>=3 and d.record.has("lost"): d.record.lost[slot-3]=false
-    spare.erase(id)
-    return "已替换部件，旧件报废"
+    d.record.parts[slot]=incoming.parts
+    if idx>=0: d.record.health[idx]=incoming.health
+    d.record.lost=Body.flags(d.record.health)
+    return "装配完成  ·  原有部件按实际状态入库"
 
 func recycle(id):
     if not spare.has(id): return "没有可拆解的部件"
@@ -221,7 +287,7 @@ func income():
     var i=worker(0)
     if i<0: return 0
     var frame=roster[i].record.parts
-    return 3+int(research[1])+int(frame[3][0]==1 or frame[4][0]==1)
+    return 3+int(research[1])+int((frame[3][0]==1 and roster[i].record.health[0].hp>0) or (frame[4][0]==1 and roster[i].record.health[1].hp>0))
 
 func settle(cargo={}):
     var count=0

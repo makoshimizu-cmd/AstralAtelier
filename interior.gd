@@ -13,7 +13,8 @@ var barriers=[]
 var scanned=false
 var loot=null
 var defeated=false
-var guard_hp=0
+var guard_parts=[]
+var pattern=0
 var target
 var floor_id=0
 var label=""
