@@ -1,0 +1,327 @@
+{
+  "cell_px": 64,
+  "items": [
+    {
+      "id": "hammer",
+      "name": "工具锤",
+      "type": "tools",
+      "grid": [1, 2],
+      "path": "res://art/loot/tools/hammer.png"
+    },
+    {
+      "id": "screwdriver",
+      "name": "一字螺丝刀",
+      "type": "tools",
+      "grid": [1, 2],
+      "path": "res://art/loot/tools/screwdriver.png"
+    },
+    {
+      "id": "wrench",
+      "name": "活动扳手",
+      "type": "tools",
+      "grid": [1, 2],
+      "path": "res://art/loot/tools/wrench.png"
+    },
+    {
+      "id": "pliers",
+      "name": "尖嘴钳",
+      "type": "tools",
+      "grid": [1, 2],
+      "path": "res://art/loot/tools/pliers.png"
+    },
+    {
+      "id": "file",
+      "name": "金属锉",
+      "type": "tools",
+      "grid": [1, 2],
+      "path": "res://art/loot/tools/file.png"
+    },
+    {
+      "id": "caliper",
+      "name": "游标卡尺",
+      "type": "tools",
+      "grid": [1, 2],
+      "path": "res://art/loot/tools/caliper.png"
+    },
+    {
+      "id": "cutters",
+      "name": "斜口钳",
+      "type": "tools",
+      "grid": [1, 2],
+      "path": "res://art/loot/tools/cutters.png"
+    },
+    {
+      "id": "soldering_iron",
+      "name": "电烙铁",
+      "type": "tools",
+      "grid": [1, 2],
+      "path": "res://art/loot/tools/soldering_iron.png"
+    },
+    {
+      "id": "regeneration",
+      "name": "血肉再生论",
+      "type": "research",
+      "grid": [1, 1],
+      "path": "res://art/loot/research/regeneration.png"
+    },
+    {
+      "id": "transmission",
+      "name": "机械传导手册",
+      "type": "research",
+      "grid": [1, 1],
+      "path": "res://art/loot/research/transmission.png"
+    },
+    {
+      "id": "vessels",
+      "name": "塑造容器图录",
+      "type": "research",
+      "grid": [1, 1],
+      "path": "res://art/loot/research/vessels.png"
+    },
+    {
+      "id": "field_notes",
+      "name": "古代研究笔记",
+      "type": "research",
+      "grid": [1, 2],
+      "path": "res://art/loot/research/field_notes.png"
+    },
+    {
+      "id": "cryo_handover",
+      "name": "低温舱交接单",
+      "type": "research",
+      "grid": [1, 1],
+      "path": "res://art/loot/research/cryo_handover.png"
+    },
+    {
+      "id": "neural_record",
+      "name": "神经信号档案",
+      "type": "research",
+      "grid": [1, 1],
+      "path": "res://art/loot/research/neural_record.png"
+    },
+    {
+      "id": "sealed_plans",
+      "name": "密封图纸",
+      "type": "research",
+      "grid": [1, 1],
+      "path": "res://art/loot/research/sealed_plans.png"
+    },
+    {
+      "id": "prototype_data",
+      "name": "原型设计数据",
+      "type": "research",
+      "grid": [1, 1],
+      "path": "res://art/loot/research/prototype_data.png"
+    },
+    {
+      "id": "archives",
+      "name": "旧文明研究档案",
+      "type": "research",
+      "grid": [2, 2],
+      "path": "res://art/loot/research/archives.png"
+    },
+    {
+      "id": "living_tissue",
+      "name": "活性组织",
+      "type": "flesh",
+      "grid": [1, 1],
+      "path": "res://art/loot/flesh/living_tissue.png"
+    },
+    {
+      "id": "gland",
+      "name": "特殊腺体",
+      "type": "flesh",
+      "grid": [1, 1],
+      "path": "res://art/loot/flesh/gland.png"
+    },
+    {
+      "id": "cells",
+      "name": "再生细胞",
+      "type": "flesh",
+      "grid": [1, 1],
+      "path": "res://art/loot/flesh/cells.png"
+    },
+    {
+      "id": "mutant_sample",
+      "name": "异化样本",
+      "type": "flesh",
+      "grid": [1, 1],
+      "path": "res://art/loot/flesh/mutant_sample.png"
+    },
+    {
+      "id": "alloy",
+      "name": "合金锭",
+      "type": "machine",
+      "grid": [1, 1],
+      "path": "res://art/loot/machine/alloy.png"
+    },
+    {
+      "id": "gearbox",
+      "name": "传动组件",
+      "type": "machine",
+      "grid": [1, 1],
+      "path": "res://art/loot/machine/gearbox.png"
+    },
+    {
+      "id": "control_chip",
+      "name": "控制芯片",
+      "type": "machine",
+      "grid": [1, 1],
+      "path": "res://art/loot/machine/control_chip.png"
+    },
+    {
+      "id": "energy_core",
+      "name": "能源核心",
+      "type": "machine",
+      "grid": [1, 1],
+      "path": "res://art/loot/machine/energy_core.png"
+    },
+    {
+      "id": "matrix",
+      "name": "人工基质",
+      "type": "sculpted",
+      "grid": [1, 1],
+      "path": "res://art/loot/sculpted/matrix.png"
+    },
+    {
+      "id": "precision_joint",
+      "name": "精密关节",
+      "type": "sculpted",
+      "grid": [1, 1],
+      "path": "res://art/loot/sculpted/precision_joint.png"
+    },
+    {
+      "id": "mold",
+      "name": "结构模板",
+      "type": "sculpted",
+      "grid": [1, 1],
+      "path": "res://art/loot/sculpted/mold.png"
+    },
+    {
+      "id": "crystal",
+      "name": "原型晶簇",
+      "type": "sculpted",
+      "grid": [1, 1],
+      "path": "res://art/loot/sculpted/crystal.png"
+    },
+    {
+      "id": "scrap_metal",
+      "name": "废金属",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/scrap_metal.png"
+    },
+    {
+      "id": "worn_gear",
+      "name": "废旧齿轮",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/worn_gear.png"
+    },
+    {
+      "id": "fasteners",
+      "name": "螺栓螺母",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/fasteners.png"
+    },
+    {
+      "id": "copper_wire",
+      "name": "铜线",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/copper_wire.png"
+    },
+    {
+      "id": "china_shards",
+      "name": "碎瓷片",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/china_shards.png"
+    },
+    {
+      "id": "cloth",
+      "name": "废布料",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/cloth.png"
+    },
+    {
+      "id": "rubber_hose",
+      "name": "橡胶软管",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/rubber_hose.png"
+    },
+    {
+      "id": "lumber",
+      "name": "废木料",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/lumber.png"
+    },
+    {
+      "id": "glass",
+      "name": "碎玻璃",
+      "type": "common",
+      "grid": [1, 1],
+      "path": "res://art/loot/common/glass.png"
+    },
+    {
+      "id": "toolbox",
+      "name": "工具箱",
+      "type": "tools",
+      "grid": [2, 1],
+      "path": "res://art/loot/tools/toolbox.png"
+    },
+    {
+      "id": "hand_drill",
+      "name": "手摇钻",
+      "type": "tools",
+      "grid": [2, 1],
+      "path": "res://art/loot/tools/hand_drill.png"
+    },
+    {
+      "id": "pick_roll",
+      "name": "精修工具卷",
+      "type": "tools",
+      "grid": [2, 1],
+      "path": "res://art/loot/tools/pick_roll.png"
+    },
+    {
+      "id": "hacksaw",
+      "name": "钢锯",
+      "type": "tools",
+      "grid": [2, 1],
+      "path": "res://art/loot/tools/hacksaw.png"
+    },
+    {
+      "id": "gear_print",
+      "name": "传动结构蓝图",
+      "type": "research",
+      "grid": [2, 1],
+      "path": "res://art/loot/research/gear_print.png"
+    },
+    {
+      "id": "botany",
+      "name": "异化植物图谱",
+      "type": "research",
+      "grid": [2, 1],
+      "path": "res://art/loot/research/botany.png"
+    },
+    {
+      "id": "coolant",
+      "name": "冷却介质",
+      "type": "common",
+      "grid": [2, 1],
+      "path": "res://art/loot/common/coolant.png"
+    },
+    {
+      "id": "battery",
+      "name": "备用电池组",
+      "type": "common",
+      "grid": [2, 1],
+      "path": "res://art/loot/common/battery.png"
+    }
+  ]
+}
